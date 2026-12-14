@@ -35,10 +35,10 @@ PAYMENT_FAILED = "payment.failed"
 # application attempt cap: each republish is a new message and starts again.
 DELIVERY_LIMIT = 20
 
-# Per-message TTL on the retry queue. The queue TTL is the same ceiling, so a
-# message without an expiration still returns once instead of sitting forever.
-RETRY_DELAYS_SECONDS = (5, 15, 60, 180, 300)
-RETRY_QUEUE_TTL_MS = RETRY_DELAYS_SECONDS[-1] * 1000
+# Queue-level ceiling. Each retry also sets its own expiration from
+# base * 2^(attempt - 1). That value is never above this ceiling, so a message
+# without an expiration still returns once instead of sitting forever.
+RETRY_QUEUE_TTL_MS = 300_000
 
 
 def _direct_exchange(name: str) -> RabbitExchange:

@@ -42,7 +42,6 @@ from app.infrastructure.messaging.rabbitmq.topology import (
     PAYMENTS_NEW,
     PAYMENTS_RETRY,
     PAYMENTS_RETRY_EXCHANGE,
-    RETRY_DELAYS_SECONDS,
     RETRY_QUEUE_TTL_MS,
 )
 from tests.conftest import make_settings
@@ -153,18 +152,21 @@ def test_topology_is_durable_and_finite() -> None:
         "payments.retry": PAYMENT_RETRY,
         "payments.dlq": PAYMENT_FAILED,
     }
-    assert all(delay * 1000 <= RETRY_QUEUE_TTL_MS for delay in RETRY_DELAYS_SECONDS)
+    assert RETRY_QUEUE_TTL_MS == 300_000
     assert PAYMENTS_NEW.arguments["x-dead-letter-exchange"] != "payments.retry.exchange"
 
 
 def test_retry_schedule_stops_at_the_attempt_cap() -> None:
-    assert [retry_delay(attempt) for attempt in range(5)] == [
-        timedelta(seconds=seconds) for seconds in RETRY_DELAYS_SECONDS
-    ]
-    assert retry_delay(100) == timedelta(seconds=RETRY_DELAYS_SECONDS[-1])
-    assert disposition(attempt=0, max_attempts=5, poison=False) is Disposition.RETRY
-    assert disposition(attempt=4, max_attempts=5, poison=False) is Disposition.DEAD
-    assert disposition(attempt=0, max_attempts=5, poison=True) is Disposition.DEAD
+    base = timedelta(seconds=5)
+    cap = timedelta(seconds=300)
+    assert retry_delay(1, base=base, cap=cap) == timedelta(seconds=5)
+    assert retry_delay(2, base=base, cap=cap) == timedelta(seconds=10)
+    assert retry_delay(3, base=base, cap=cap) == timedelta(seconds=20)
+    assert retry_delay(20, base=base, cap=cap) == cap
+    assert disposition(attempt=0, max_attempts=3, poison=False) is Disposition.RETRY
+    assert disposition(attempt=1, max_attempts=3, poison=False) is Disposition.RETRY
+    assert disposition(attempt=2, max_attempts=3, poison=False) is Disposition.DEAD
+    assert disposition(attempt=0, max_attempts=3, poison=True) is Disposition.DEAD
     assert attempt_from_headers(None) == 0
     assert attempt_from_headers({ATTEMPT_HEADER: "2"}) == 2
     assert attempt_from_headers({ATTEMPT_HEADER: True}) == 0
@@ -292,7 +294,7 @@ async def test_consumer_schedules_a_persistent_retry_then_acks() -> None:
     assert call["exchange"] is PAYMENTS_RETRY_EXCHANGE
     assert call["kwargs"]["routing_key"] == PAYMENT_RETRY
     assert call["kwargs"]["persist"] is True
-    assert call["kwargs"]["expiration"] == timedelta(seconds=15)
+    assert call["kwargs"]["expiration"] == timedelta(seconds=10)
     assert call["kwargs"]["headers"][ATTEMPT_HEADER] == 2
 
 

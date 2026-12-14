@@ -42,7 +42,9 @@ class Settings(BaseSettings):
 
     rabbitmq_url: str = "amqp://payments:payments@127.0.0.1:5672/"
     rabbitmq_prefetch_count: int = Field(default=16, ge=1, le=1000)
-    rabbitmq_max_attempts: int = Field(default=5, ge=1, le=20)
+    rabbitmq_max_attempts: int = Field(default=3, ge=1, le=3)
+    rabbitmq_retry_base_seconds: float = Field(default=5, gt=0, le=300)
+    rabbitmq_retry_cap_seconds: float = Field(default=300, gt=0, le=300)
     rabbitmq_reconnect_interval_seconds: float = Field(default=5.0, gt=0, le=60)
     rabbitmq_publish_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
     outbox_batch_size: int = Field(default=50, ge=1, le=100)
@@ -131,6 +133,10 @@ class Settings(BaseSettings):
         if self.webhook_backoff_cap_seconds < self.webhook_backoff_base_seconds:
             raise ValueError(
                 "WEBHOOK_BACKOFF_CAP_SECONDS must be at least WEBHOOK_BACKOFF_BASE_SECONDS"
+            )
+        if self.rabbitmq_retry_cap_seconds < self.rabbitmq_retry_base_seconds:
+            raise ValueError(
+                "RABBITMQ_RETRY_CAP_SECONDS must be at least RABBITMQ_RETRY_BASE_SECONDS"
             )
         return self
 

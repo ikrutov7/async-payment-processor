@@ -5,10 +5,9 @@ from datetime import timedelta
 from enum import Enum
 from typing import Any
 
-from app.infrastructure.messaging.rabbitmq.topology import RETRY_DELAYS_SECONDS
-
 ATTEMPT_HEADER = "x-attempt"
 FAILURE_REASON_HEADER = "x-failure-reason"
+_MAX_SHIFT = 20
 
 
 class Disposition(Enum):
@@ -43,10 +42,23 @@ def attempt_from_headers(headers: Mapping[str, Any] | None) -> int:
     return max(value, 0)
 
 
-def retry_delay(attempt: int) -> timedelta:
-    """Delay applied when ``attempt`` fails and the next copy is scheduled."""
-    index = min(max(attempt, 0), len(RETRY_DELAYS_SECONDS) - 1)
-    return timedelta(seconds=RETRY_DELAYS_SECONDS[index])
+def retry_delay(attempt: int, *, base: timedelta, cap: timedelta) -> timedelta:
+    """Delay after a failed try. ``attempt`` is 1-based.
+
+    ``delay = base * 2^(attempt - 1)``, and never above ``cap``. The consumer
+    passes the header value plus one, because ``x-attempt`` starts at zero.
+    """
+    if attempt < 1:
+        raise ValueError("attempt must be at least 1")
+    if base <= timedelta(0):
+        raise ValueError("retry base must be greater than 0")
+    if cap < base:
+        raise ValueError("retry cap must be at least the base")
+    shift = min(attempt - 1, _MAX_SHIFT)
+    delay = base * (2**shift)
+    if delay > cap:
+        return cap
+    return delay
 
 
 def disposition(*, attempt: int, max_attempts: int, poison: bool) -> Disposition:

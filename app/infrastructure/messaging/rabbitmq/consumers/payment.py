@@ -13,6 +13,7 @@ before this acknowledgement does not apply the payment a second time.
 """
 
 from collections.abc import Mapping
+from datetime import timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -71,12 +72,18 @@ class PaymentConsumer:
         handler: PaymentCreatedHandler,
         *,
         max_attempts: int,
+        retry_base: timedelta = timedelta(seconds=5),
+        retry_cap: timedelta = timedelta(seconds=300),
     ) -> None:
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
+        if retry_cap < retry_base or retry_base <= timedelta(0):
+            raise ValueError("retry cap must be at least the base")
         self._publisher = publisher
         self._handler = handler
         self._max_attempts = max_attempts
+        self._retry_base = retry_base
+        self._retry_cap = retry_cap
 
     async def handle(self, body: object, delivery: Delivery) -> None:
         attempt = attempt_from_headers(delivery.headers)
@@ -119,28 +126,31 @@ class PaymentConsumer:
         if decision is Disposition.DEAD:
             await self._dead(delivery, event.body(), attempt, exc, event=event)
             return
-        await self._retry(delivery, event, attempt)
+        await self._retry(delivery, event, attempt, reason=failure_reason(exc))
 
     async def _retry(
         self,
         delivery: Delivery,
         event: PaymentCreatedEnvelope,
         attempt: int,
+        *,
+        reason: str,
     ) -> None:
         next_attempt = attempt + 1
-        delay = retry_delay(attempt)
+        delay = retry_delay(attempt + 1, base=self._retry_base, cap=self._retry_cap)
         try:
             await self._publisher.publish_retry(event, attempt=next_attempt, delay=delay)
         except PublishNotConfirmed:
             await self._reject(delivery, event.event_id, event.payment_id, attempt)
             return
         await delivery.ack()
-        structlog.get_logger("app.rabbitmq").info(
+        structlog.get_logger("app.rabbitmq").warning(
             "payment_message_retry_scheduled",
             event_id=str(event.event_id),
             payment_id=str(event.payment_id),
             attempt=next_attempt,
             delay_seconds=delay.total_seconds(),
+            reason=reason,
         )
 
     async def _dead(

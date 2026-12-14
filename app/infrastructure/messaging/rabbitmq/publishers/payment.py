@@ -62,6 +62,20 @@ class RabbitPaymentPublisher:
         envelope = PaymentCreatedEnvelope.from_outbox(message_id=message_id, payload=payload)
         await self.publish_created(envelope)
 
+    async def replay_dead_letter(self, envelope: PaymentCreatedEnvelope) -> None:
+        """Publish a DLQ envelope back to ``payments.new`` with a fresh attempt.
+
+        ``event_id``, ``correlation_id``, and the payload are the stored ones.
+        Nothing reads the DLQ automatically. An operator calls this after the
+        cause of the failure has been fixed.
+        """
+        await self.publish_created(envelope)
+        structlog.get_logger("app.rabbitmq").info(
+            "payment_dead_letter_replayed",
+            event_id=str(envelope.event_id),
+            payment_id=str(envelope.payment_id),
+        )
+
     async def publish_created(self, envelope: PaymentCreatedEnvelope) -> None:
         await self._send(
             envelope.body(),

@@ -1,6 +1,7 @@
 """FastStream application for the payment consumer. The API process does not start it."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 import structlog
 from faststream import FastStream
@@ -36,6 +37,8 @@ def build_messaging(settings: Settings, handler: PaymentCreatedHandler) -> Payme
         publisher,
         handler,
         max_attempts=settings.rabbitmq_max_attempts,
+        retry_base=timedelta(seconds=settings.rabbitmq_retry_base_seconds),
+        retry_cap=timedelta(seconds=settings.rabbitmq_retry_cap_seconds),
     )
     register_payment_consumer(broker, consumer)
 
