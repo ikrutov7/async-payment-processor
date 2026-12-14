@@ -31,6 +31,7 @@ dev = [
 [project.scripts]
 payment-api = "app.main:main"
 payment-topology = "app.worker:main"
+payment-relay = "app.relay:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

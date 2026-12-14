@@ -1,8 +1,9 @@
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, or_, select, update
-from sqlalchemy.sql import Select
+from sqlalchemy.sql import Select, Update
 
 from app.domain.entities.outbox import OutboxMessage
 from app.domain.enums.statuses import OutboxStatus
@@ -12,19 +13,78 @@ from app.infrastructure.database.repositories.base import SqlAlchemyRepository
 from app.infrastructure.database.repositories.claims import trim_error, validate_claim
 
 
-def outbox_claim_statement(*, now: datetime, limit: int) -> Select[tuple[OutboxModel]]:
-    """Rows a worker may take. ``FOR UPDATE SKIP LOCKED`` is applied by the caller."""
+def outbox_claim_statement(
+    *,
+    now: datetime,
+    limit: int,
+    event_types: Sequence[str] | None = None,
+) -> Select[tuple[OutboxModel]]:
+    """Due rows, locked so concurrent publishers skip them.
+
+    Pending rows are due at ``next_attempt_at``. Processing rows are due when
+    ``locked_until`` has passed, which is how a restarted publisher recovers a
+    lease. ``attempts`` is not changed here.
+    """
+    due = or_(
+        (OutboxModel.status == OutboxStatus.PENDING) & (OutboxModel.next_attempt_at <= now),
+        (OutboxModel.status == OutboxStatus.PROCESSING) & (OutboxModel.locked_until < now),
+    )
+    stmt = select(OutboxModel).where(due)
+    if event_types is not None:
+        stmt = stmt.where(OutboxModel.event_type.in_(tuple(event_types)))
     return (
-        select(OutboxModel)
-        .where(
-            or_(
-                (OutboxModel.status == OutboxStatus.PENDING) & (OutboxModel.next_attempt_at <= now),
-                (OutboxModel.status == OutboxStatus.PROCESSING) & (OutboxModel.locked_until < now),
-            )
-        )
-        .order_by(OutboxModel.next_attempt_at, OutboxModel.created_at, OutboxModel.id)
+        stmt.order_by(OutboxModel.next_attempt_at, OutboxModel.created_at, OutboxModel.id)
         .limit(limit)
         .with_for_update(skip_locked=True)
+    )
+
+
+def outbox_mark_published_statement(
+    message_id: UUID,
+    *,
+    worker_id: str,
+    published_at: datetime,
+) -> Update:
+    """Finish the lease only while this worker still owns the processing row."""
+    return (
+        update(OutboxModel)
+        .where(
+            OutboxModel.id == message_id,
+            OutboxModel.status == OutboxStatus.PROCESSING,
+            OutboxModel.locked_by == worker_id,
+        )
+        .values(
+            status=OutboxStatus.PUBLISHED,
+            published_at=published_at,
+            locked_by=None,
+            locked_until=None,
+        )
+    )
+
+
+def outbox_reschedule_statement(
+    message_id: UUID,
+    *,
+    worker_id: str,
+    next_attempt_at: datetime,
+    last_error: str,
+) -> Update:
+    """Return the row to pending, release the lease, and count one finished attempt."""
+    return (
+        update(OutboxModel)
+        .where(
+            OutboxModel.id == message_id,
+            OutboxModel.status == OutboxStatus.PROCESSING,
+            OutboxModel.locked_by == worker_id,
+        )
+        .values(
+            status=OutboxStatus.PENDING,
+            attempts=func.least(OutboxModel.attempts + 1, 100),
+            next_attempt_at=next_attempt_at,
+            last_error=last_error,
+            locked_by=None,
+            locked_until=None,
+        )
     )
 
 
@@ -48,6 +108,7 @@ class SqlAlchemyOutboxRepository(SqlAlchemyRepository):
         now: datetime,
         lease: timedelta,
         limit: int = 50,
+        event_types: tuple[str, ...] | None = None,
     ) -> list[OutboxMessage]:
         """Lock due rows and hold them until ``now + lease``.
 
@@ -56,9 +117,9 @@ class SqlAlchemyOutboxRepository(SqlAlchemyRepository):
         the next claim selects that processing row again.
         """
         validate_claim(worker_id=worker_id, now=now, lease=lease, limit=limit)
-        if limit == 0:
+        if limit == 0 or event_types == ():
             return []
-        stmt = outbox_claim_statement(now=now, limit=limit)
+        stmt = outbox_claim_statement(now=now, limit=limit, event_types=event_types)
         models = list((await self._session.execute(stmt)).scalars().all())
         lease_until = now + lease
         for model in models:
@@ -81,17 +142,10 @@ class SqlAlchemyOutboxRepository(SqlAlchemyRepository):
             limit=1,
         )
         result = await self._session.execute(
-            update(OutboxModel)
-            .where(
-                OutboxModel.id == message_id,
-                OutboxModel.status == OutboxStatus.PROCESSING,
-                OutboxModel.locked_by == worker_id,
-            )
-            .values(
-                status=OutboxStatus.PUBLISHED,
+            outbox_mark_published_statement(
+                message_id,
+                worker_id=worker_id,
                 published_at=published_at,
-                locked_by=None,
-                locked_until=None,
             )
         )
         return result.rowcount == 1
@@ -106,21 +160,12 @@ class SqlAlchemyOutboxRepository(SqlAlchemyRepository):
     ) -> bool:
         """Return the row to ``pending`` and count one finished attempt."""
         require_aware(next_attempt_at, field="next_attempt_at")
-        error = trim_error(last_error)
         result = await self._session.execute(
-            update(OutboxModel)
-            .where(
-                OutboxModel.id == message_id,
-                OutboxModel.status == OutboxStatus.PROCESSING,
-                OutboxModel.locked_by == worker_id,
-            )
-            .values(
-                status=OutboxStatus.PENDING,
-                attempts=func.least(OutboxModel.attempts + 1, 100),
+            outbox_reschedule_statement(
+                message_id,
+                worker_id=worker_id,
                 next_attempt_at=next_attempt_at,
-                last_error=error,
-                locked_by=None,
-                locked_until=None,
+                last_error=trim_error(last_error),
             )
         )
         return result.rowcount == 1

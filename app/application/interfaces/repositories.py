@@ -44,8 +44,13 @@ class OutboxRepository(Protocol):
         now: datetime,
         lease: timedelta,
         limit: int = 50,
+        event_types: tuple[str, ...] | None = None,
     ) -> list[OutboxMessage]:
-        """Lock due rows for this worker until the lease ends."""
+        """Lock due rows for this worker until the lease ends.
+
+        ``event_types`` limits the claim to routes this publisher can send.
+        ``None`` claims every due type.
+        """
 
     async def mark_published(
         self, message_id: UUID, *, worker_id: str, published_at: datetime

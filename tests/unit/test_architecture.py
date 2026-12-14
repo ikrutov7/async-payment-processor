@@ -73,7 +73,7 @@ def test_application_has_no_framework_or_adapter_imports() -> None:
 
 def test_api_process_does_not_import_the_broker() -> None:
     modules = _imports(ROOT / "app" / "main.py")
-    banned = ("faststream", "aio_pika", "app.infrastructure.messaging", "app.worker")
+    banned = ("faststream", "aio_pika", "app.infrastructure.messaging", "app.worker", "app.relay")
     assert _violations(modules, banned) == set()
 
 

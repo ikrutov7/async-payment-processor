@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     rabbitmq_max_attempts: int = Field(default=5, ge=1, le=20)
     rabbitmq_reconnect_interval_seconds: float = Field(default=5.0, gt=0, le=60)
     rabbitmq_publish_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    outbox_batch_size: int = Field(default=50, ge=1, le=100)
+    outbox_lease_seconds: float = Field(default=30, gt=0, le=120)
+    outbox_poll_interval_seconds: float = Field(default=1, gt=0, le=60)
+    outbox_backoff_base_seconds: float = Field(default=1, gt=0, le=60)
+    outbox_backoff_cap_seconds: float = Field(default=300, gt=0, le=3600)
 
     api_key_pepper: SecretStr = SecretStr(_DEV_PEPPER)
     api_keys: list[SecretStr] = Field(default_factory=list)
@@ -98,6 +103,14 @@ class Settings(BaseSettings):
                 raise ValueError("API_KEYS entries must not be empty")
             return parts
         return value
+
+    @model_validator(mode="after")
+    def backoff_cap_covers_the_base(self) -> "Settings":
+        if self.outbox_backoff_cap_seconds < self.outbox_backoff_base_seconds:
+            raise ValueError(
+                "OUTBOX_BACKOFF_CAP_SECONDS must be at least OUTBOX_BACKOFF_BASE_SECONDS"
+            )
+        return self
 
     @model_validator(mode="after")
     def production_secrets_are_explicit(self) -> "Settings":
