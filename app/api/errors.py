@@ -11,7 +11,13 @@ from app.api.v1.schemas.errors import ErrorDetail, ErrorResponse
 from app.core.logging import redact_secrets
 from app.domain.exceptions.base import DomainError
 
-_STATUS_BY_CODE: dict[str, int] = {}
+_STATUS_BY_CODE: dict[str, int] = {
+    "payment_not_found": status.HTTP_404_NOT_FOUND,
+    "idempotency_conflict": status.HTTP_409_CONFLICT,
+    "invalid_payment_transition": status.HTTP_409_CONFLICT,
+    "gateway_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "webhook_url_missing": status.HTTP_422_UNPROCESSABLE_CONTENT,
+}
 
 
 def http_status_for(error: DomainError) -> int:

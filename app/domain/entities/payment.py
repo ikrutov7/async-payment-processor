@@ -1,9 +1,12 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
 from app.domain.enums.statuses import Currency, PaymentStatus
+from app.domain.events.payment import PaymentCreated, PaymentFailed, PaymentSucceeded
+from app.domain.exceptions.payment import InvalidPaymentTransition
+from app.domain.transitions import ensure_transition
 from app.domain.validation import (
     JsonObject,
     require_aware,
@@ -81,3 +84,72 @@ class Payment:
         )
         if self.processed_at < self.created_at:
             raise ValueError("processed_at cannot be earlier than created_at")
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        id: UUID,
+        amount: Decimal,
+        currency: Currency,
+        description: str | None,
+        metadata: JsonObject,
+        api_key_hash: str,
+        idempotency_key: str,
+        request_hash: str,
+        webhook_url: str | None,
+        created_at: datetime,
+    ) -> tuple["Payment", PaymentCreated]:
+        """Record a new pending payment and the fact that it was created."""
+        payment = cls(
+            id=id,
+            amount=amount,
+            currency=currency,
+            description=description,
+            metadata=metadata,
+            status=PaymentStatus.PENDING,
+            api_key_hash=api_key_hash,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+            webhook_url=webhook_url,
+            created_at=created_at,
+            processed_at=None,
+        )
+        event = PaymentCreated(
+            payment_id=payment.id,
+            amount=payment.amount,
+            currency=payment.currency,
+            occurred_at=payment.created_at,
+        )
+        return payment, event
+
+    def succeed(self, processed_at: datetime) -> tuple["Payment", PaymentSucceeded]:
+        """Move ``pending`` to ``succeeded``."""
+        payment = self._move(PaymentStatus.SUCCEEDED, processed_at)
+        occurred_at = payment.processed_at
+        if occurred_at is None:
+            raise InvalidPaymentTransition("terminal payment requires processed_at")
+        return payment, PaymentSucceeded(payment_id=payment.id, occurred_at=occurred_at)
+
+    def fail(self, processed_at: datetime, *, reason: str) -> tuple["Payment", PaymentFailed]:
+        """Move ``pending`` to ``failed``. The reason is part of the event, not the row."""
+        event_reason = _failure_reason(reason)
+        payment = self._move(PaymentStatus.FAILED, processed_at)
+        occurred_at = payment.processed_at
+        if occurred_at is None:
+            raise InvalidPaymentTransition("terminal payment requires processed_at")
+        return payment, PaymentFailed(
+            payment_id=payment.id,
+            occurred_at=occurred_at,
+            reason=event_reason,
+        )
+
+    def _move(self, target: PaymentStatus, processed_at: datetime) -> "Payment":
+        ensure_transition(self.status, target)
+        return replace(self, status=target, processed_at=processed_at)
+
+
+def _failure_reason(reason: str) -> str:
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 2000:
+        raise ValueError("reason must be a non-blank string of at most 2000 characters")
+    return reason.strip()

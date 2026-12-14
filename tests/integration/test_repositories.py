@@ -17,6 +17,7 @@ from app.domain.entities.outbox import OutboxMessage
 from app.domain.entities.payment import Payment
 from app.domain.entities.webhook_delivery import WebhookDelivery
 from app.domain.enums.statuses import Currency, OutboxStatus, PaymentStatus, WebhookDeliveryStatus
+from app.domain.exceptions.payment import IdempotencyConflict
 from app.infrastructure.database.session import create_database_engine, create_session_factory
 from app.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 
@@ -199,7 +200,7 @@ async def test_idempotency_key_is_unique_inside_one_api_key(session_factory) -> 
         await unit_of_work.payments.add(other_client)
         await unit_of_work.commit()
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IdempotencyConflict):
         async with SqlAlchemyUnitOfWork(session_factory) as unit_of_work:
             assert unit_of_work.payments is not None
             await unit_of_work.payments.add(duplicate)

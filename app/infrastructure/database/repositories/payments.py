@@ -2,12 +2,16 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.domain.entities.payment import Payment
 from app.domain.enums.statuses import PaymentStatus
+from app.domain.exceptions.payment import IdempotencyConflict
 from app.domain.validation import require_aware
 from app.infrastructure.database.models.payment import PaymentModel
 from app.infrastructure.database.repositories.base import SqlAlchemyRepository
+
+_IDEMPOTENCY_CONSTRAINT = "uq_payments_api_key_hash_idempotency_key"
 
 
 class SqlAlchemyPaymentRepository(SqlAlchemyRepository):
@@ -15,7 +19,12 @@ class SqlAlchemyPaymentRepository(SqlAlchemyRepository):
 
     async def add(self, payment: Payment) -> None:
         self._session.add(_to_model(payment))
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            if _idempotency_conflict(exc):
+                raise IdempotencyConflict("idempotency key was already used") from exc
+            raise
 
     async def get(self, payment_id: UUID) -> Payment | None:
         model = await self._session.get(PaymentModel, payment_id)
@@ -55,6 +64,13 @@ class SqlAlchemyPaymentRepository(SqlAlchemyRepository):
             .values(status=status, processed_at=processed_at)
         )
         return result.rowcount == 1
+
+
+def _idempotency_conflict(exc: IntegrityError) -> bool:
+    orig = getattr(exc, "orig", None)
+    if getattr(orig, "constraint_name", None) == _IDEMPOTENCY_CONSTRAINT:
+        return True
+    return _IDEMPOTENCY_CONSTRAINT in str(orig)
 
 
 def _to_model(payment: Payment) -> PaymentModel:
