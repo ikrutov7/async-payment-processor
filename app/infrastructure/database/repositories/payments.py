@@ -1,0 +1,91 @@
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import select, update
+
+from app.domain.entities.payment import Payment
+from app.domain.enums.statuses import PaymentStatus
+from app.domain.validation import require_aware
+from app.infrastructure.database.models.payment import PaymentModel
+from app.infrastructure.database.repositories.base import SqlAlchemyRepository
+
+
+class SqlAlchemyPaymentRepository(SqlAlchemyRepository):
+    """Payment persistence. Does not commit and does not publish."""
+
+    async def add(self, payment: Payment) -> None:
+        self._session.add(_to_model(payment))
+        await self._session.flush()
+
+    async def get(self, payment_id: UUID) -> Payment | None:
+        model = await self._session.get(PaymentModel, payment_id)
+        if model is None:
+            return None
+        return _to_entity(model)
+
+    async def find_by_idempotency(
+        self, *, api_key_hash: str, idempotency_key: str
+    ) -> Payment | None:
+        stmt = select(PaymentModel).where(
+            PaymentModel.api_key_hash == api_key_hash,
+            PaymentModel.idempotency_key == idempotency_key,
+        )
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            return None
+        return _to_entity(model)
+
+    async def mark_terminal(
+        self,
+        payment_id: UUID,
+        *,
+        status: PaymentStatus,
+        processed_at: datetime,
+    ) -> bool:
+        """Move ``pending`` to a terminal status. A second caller updates zero rows."""
+        if status not in (PaymentStatus.SUCCEEDED, PaymentStatus.FAILED):
+            raise ValueError("terminal status must be succeeded or failed")
+        require_aware(processed_at, field="processed_at")
+        result = await self._session.execute(
+            update(PaymentModel)
+            .where(
+                PaymentModel.id == payment_id,
+                PaymentModel.status == PaymentStatus.PENDING,
+            )
+            .values(status=status, processed_at=processed_at)
+        )
+        return result.rowcount == 1
+
+
+def _to_model(payment: Payment) -> PaymentModel:
+    return PaymentModel(
+        id=payment.id,
+        amount=payment.amount,
+        currency=payment.currency,
+        description=payment.description,
+        metadata_json=payment.metadata,
+        status=payment.status,
+        api_key_hash=payment.api_key_hash,
+        idempotency_key=payment.idempotency_key,
+        request_hash=payment.request_hash,
+        webhook_url=payment.webhook_url,
+        created_at=payment.created_at,
+        processed_at=payment.processed_at,
+    )
+
+
+def _to_entity(model: PaymentModel) -> Payment:
+    return Payment(
+        id=model.id,
+        amount=model.amount,
+        currency=model.currency,
+        description=model.description,
+        metadata=dict(model.metadata_json),
+        status=model.status,
+        api_key_hash=model.api_key_hash,
+        idempotency_key=model.idempotency_key,
+        request_hash=model.request_hash,
+        webhook_url=model.webhook_url,
+        created_at=model.created_at,
+        processed_at=model.processed_at,
+    )

@@ -1,6 +1,6 @@
 # Сервис процессинга платежей
 
-Асинхронный сервис приёма и проведения платежей. Этот репозиторий сейчас содержит каркас: слои, конфигурацию, асинхронный доступ к PostgreSQL, точку входа FastAPI и проверки живости. Проведение платежа, outbox, консьюмеры и webhook-доставка подключаются следующими этапами по уже зафиксированной архитектуре.
+Асинхронный сервис приёма и проведения платежей. Сейчас в репозитории каркас сервиса и схема PostgreSQL: платежи, transactional outbox и доставки webhook. HTTP-создание платежа, relay, консьюмеры и отправка webhook подключаются следующими этапами.
 
 ## Что уже работает
 
@@ -9,6 +9,7 @@
 - Настройки читаются из окружения через Pydantic Settings.
 - Сессия SQLAlchemy создаётся на операцию, общего сеанса нет.
 - Домен и сценарии не импортируют FastAPI, SQLAlchemy и RabbitMQ. Это проверяет тест границ слоёв.
+- Схема `payments`, `outbox`, `webhook_deliveries` описана моделями SQLAlchemy и миграцией Alembic. Сессия по-прежнему создаётся фабрикой на операцию; репозитории берут её у unit of work и сами не делают commit.
 
 API не публикует сообщения в RabbitMQ и не вызывает шлюз. Пока брокер недоступен, проверка готовности смотрит только на PostgreSQL.
 
@@ -66,11 +67,27 @@ pytest -m e2e           # нужен RUN_E2E=1 и BASE_URL
 
 ## Конфигурация
 
-Полный список переменных — в `.env.example`. Обязательный вид `DATABASE_URL`: `postgresql+asyncpg://...`. Денежные правила, идемпотентность и очереди в этот этап не входят.
+Полный список переменных — в `.env.example`. Обязательный вид `DATABASE_URL`: `postgresql+asyncpg://...`.
+
+## Миграции
+
+Схема живёт в `app/infrastructure/database/models`. Первая ревизия уже лежит в `alembic/versions`. Команды из корня репозитория, с `DATABASE_URL` в окружении:
+
+```bash
+alembic upgrade head
+alembic downgrade -1
+alembic history
+alembic revision --autogenerate -m "describe change"
+alembic check
+```
+
+`upgrade head` применяет миграции. `revision --autogenerate` только готовит файл для следующей правки схемы, его нужно просмотреть. `check` сравнивает модели с базой. Сервис `migrate` в Compose выполняет `alembic upgrade head` до старта API.
+
+Уникальность `Idempotency-Key` — пара `(api_key_hash, idempotency_key)`. Сырой API-ключ в таблицу не пишется. У `outbox.aggregate_id` нет внешнего ключа: таблица общая для разных агрегатов. Захват строк воркером — `SELECT … FOR UPDATE SKIP LOCKED` и lease в `locked_until`.
 
 ## Что будет дальше
 
-1. Платёж, схема PostgreSQL, идемпотентность `Idempotency-Key`, запись outbox в той же транзакции.
+1. Сценарий создания платежа: заголовок `Idempotency-Key` и запись платежа вместе с outbox в одной транзакции.
 2. Relay и quorum-очереди.
 3. Обработчик, эмулятор шлюза, ретраи и DLQ.
 4. Доставка webhook.

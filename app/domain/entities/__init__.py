@@ -1,5 +1,7 @@
-"""Domain entities.
+"""Domain records stored by the repositories. They do not import frameworks."""
 
-Payment and money aggregates land here with the payment model. Entities do
-not import FastAPI, SQLAlchemy, or RabbitMQ.
-"""
+from app.domain.entities.outbox import OutboxMessage
+from app.domain.entities.payment import Payment
+from app.domain.entities.webhook_delivery import WebhookDelivery
+
+__all__ = ["OutboxMessage", "Payment", "WebhookDelivery"]

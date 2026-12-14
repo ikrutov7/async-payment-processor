@@ -2,6 +2,12 @@ from types import TracebackType
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.infrastructure.database.repositories.outbox import SqlAlchemyOutboxRepository
+from app.infrastructure.database.repositories.payments import SqlAlchemyPaymentRepository
+from app.infrastructure.database.repositories.webhook_deliveries import (
+    SqlAlchemyWebhookDeliveryRepository,
+)
+
 
 class SqlAlchemyUnitOfWork:
     """One async session and one transaction for a use case.
@@ -13,6 +19,9 @@ class SqlAlchemyUnitOfWork:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
         self._session: AsyncSession | None = None
+        self.payments: SqlAlchemyPaymentRepository | None = None
+        self.outbox: SqlAlchemyOutboxRepository | None = None
+        self.webhook_deliveries: SqlAlchemyWebhookDeliveryRepository | None = None
 
     @property
     def session(self) -> AsyncSession:
@@ -22,6 +31,9 @@ class SqlAlchemyUnitOfWork:
 
     async def __aenter__(self) -> "SqlAlchemyUnitOfWork":
         self._session = self._session_factory()
+        self.payments = SqlAlchemyPaymentRepository(self._session)
+        self.outbox = SqlAlchemyOutboxRepository(self._session)
+        self.webhook_deliveries = SqlAlchemyWebhookDeliveryRepository(self._session)
         return self
 
     async def __aexit__(
@@ -32,6 +44,9 @@ class SqlAlchemyUnitOfWork:
     ) -> None:
         session = self._session
         self._session = None
+        self.payments = None
+        self.outbox = None
+        self.webhook_deliveries = None
         if session is None:
             return
         try:
