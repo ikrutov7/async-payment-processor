@@ -18,6 +18,7 @@ def make_settings(**overrides: object) -> Settings:
         "environment": "test",
         "log_level": "ERROR",
         "api_key_pepper": SecretStr("test-pepper"),
+        "api_keys": [SecretStr("test-client-key"), SecretStr("other-client-key")],
         "database_url": "postgresql+asyncpg://payments:payments@127.0.0.1:1/payments",
         "db_connect_timeout_seconds": 1,
         "rabbitmq_url": "amqp://payments:payments@127.0.0.1:1/",

@@ -5,7 +5,10 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.security import hash_api_key
+
 _DEV_PEPPER = "dev-only-change-me"
+_DEV_API_KEY = "dev-api-key"
 _DEV_DB_PASSWORD_MARKER = ":payments@"
 _DEV_RABBIT_CREDENTIALS = "guest:guest@"
 
@@ -39,6 +42,7 @@ class Settings(BaseSettings):
     rabbitmq_url: str = "amqp://payments:payments@127.0.0.1:5672/"
 
     api_key_pepper: SecretStr = SecretStr(_DEV_PEPPER)
+    api_keys: list[SecretStr] = Field(default_factory=list)
 
     gateway_base_url: str = "http://127.0.0.1:8090"
     gateway_token: SecretStr = SecretStr("")
@@ -79,6 +83,18 @@ class Settings(BaseSettings):
             raise ValueError("API_KEY_PEPPER must not be empty")
         return value
 
+    @field_validator("api_keys", mode="before")
+    @classmethod
+    def parse_api_keys(cls, value: object) -> object:
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            parts = [part.strip() for part in value.split(",")]
+            if any(part == "" for part in parts):
+                raise ValueError("API_KEYS entries must not be empty")
+            return parts
+        return value
+
     @model_validator(mode="after")
     def production_secrets_are_explicit(self) -> "Settings":
         if self.environment != "production":
@@ -98,7 +114,22 @@ class Settings(BaseSettings):
             raise ValueError("RABBITMQ_URL must not use guest:guest when ENVIRONMENT=production")
         if self.gateway_token.get_secret_value() == "":
             raise ValueError("GATEWAY_TOKEN is required when ENVIRONMENT=production")
+        raw_keys = [item.get_secret_value() for item in self.api_keys]
+        if not raw_keys or _DEV_API_KEY in raw_keys:
+            raise ValueError(
+                "API_KEYS must list at least one non-default key when ENVIRONMENT=production"
+            )
         return self
+
+    def trusted_api_key_hashes(self) -> tuple[str, ...]:
+        """Hashes of the configured API keys. The raw keys are not retained here."""
+        pepper = self.api_key_pepper.get_secret_value()
+        hashes: list[str] = []
+        for item in self.api_keys:
+            digest = hash_api_key(item.get_secret_value(), pepper=pepper)
+            if digest not in hashes:
+                hashes.append(digest)
+        return tuple(hashes)
 
     def __repr_args__(self) -> Iterable[tuple[str, object]]:
         return (("environment", self.environment), ("log_level", self.log_level))

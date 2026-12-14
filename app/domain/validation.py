@@ -52,9 +52,10 @@ def require_money(amount: Decimal) -> Decimal:
         raise ValueError("amount must be finite")
     if amount <= 0 or amount > _MAX_AMOUNT:
         raise ValueError("amount must be greater than 0 and fit NUMERIC(18, 2)")
-    if amount != amount.quantize(_MONEY_QUANTUM):
+    quantized = amount.quantize(_MONEY_QUANTUM)
+    if amount != quantized:
         raise ValueError("amount must have at most 2 decimal places")
-    return amount
+    return quantized
 
 
 def require_json_object(value: object, *, field: str) -> JsonObject:

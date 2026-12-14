@@ -9,7 +9,7 @@ from app import __version__
 from app.api.errors import register_exception_handlers
 from app.api.middleware import CrossSiteWriteMiddleware, RequestContextMiddleware
 from app.api.v1.dependencies.container import AppState
-from app.api.v1.routers import health_router
+from app.api.v1.routers import health_router, payments_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.infrastructure.database.session import create_database_engine, create_session_factory
@@ -44,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="Payment service",
         version=__version__,
-        summary="Accepts payment commands and reports process health.",
+        summary="Accepts payment commands and reports their current state.",
         docs_url="/docs" if docs_enabled else None,
         redoc_url="/redoc" if docs_enabled else None,
         openapi_url="/openapi.json" if docs_enabled else None,
@@ -53,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.container = container
     register_exception_handlers(app)
     app.include_router(health_router)
+    app.include_router(payments_router)
     app.add_middleware(CrossSiteWriteMiddleware)
     app.add_middleware(RequestContextMiddleware)
     return app

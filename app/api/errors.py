@@ -88,7 +88,30 @@ def _validation_details(exc: RequestValidationError) -> list[dict[str, Any]]:
     return details
 
 
+class AuthenticationError(Exception):
+    """Presented API key is missing or unknown."""
+
+    code = "unauthorized"
+
+    def __init__(self, message: str) -> None:
+        self.message = message
+        super().__init__(message)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AuthenticationError)
+    async def handle_authentication_error(
+        request: Request,
+        exc: AuthenticationError,
+    ) -> JSONResponse:
+        return error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code=exc.code,
+            message=exc.message,
+            request_id=request_id_from(request),
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
     @app.exception_handler(DomainError)
     async def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         return error_response(

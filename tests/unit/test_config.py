@@ -10,6 +10,7 @@ def test_settings_repr_hides_secrets() -> None:
     rendered = repr(settings)
     assert "postgresql+asyncpg://" not in rendered
     assert "test-pepper" not in rendered
+    assert "test-client-key" not in rendered
     assert "test-gateway-token" not in rendered
     assert "environment" in rendered
 
@@ -36,6 +37,7 @@ def test_production_rejects_default_pepper() -> None:
             api_key_pepper=SecretStr("dev-only-change-me"),
             database_url="postgresql+asyncpg://payments:prod-secret@db:5432/payments",
             rabbitmq_url="amqp://payments:prod-secret@rabbit:5672/",
+            api_keys=[SecretStr("prod-client-key")],
             gateway_token=SecretStr("gateway-prod-token"),
             _env_file=None,
         )
@@ -45,6 +47,7 @@ def test_production_accepts_explicit_secrets() -> None:
     settings = Settings(
         environment="production",
         api_key_pepper=SecretStr("p" * 32),
+        api_keys=[SecretStr("prod-client-key")],
         database_url="postgresql+asyncpg://payments:prod-secret@db:5432/payments",
         rabbitmq_url="amqp://payments:prod-secret@rabbit:5672/",
         gateway_base_url="https://gateway.internal",
@@ -53,6 +56,8 @@ def test_production_accepts_explicit_secrets() -> None:
     )
     assert settings.environment == "production"
     assert settings.gateway_base_url == "https://gateway.internal"
+    assert len(settings.trusted_api_key_hashes()) == 1
+    assert "prod-client-key" not in repr(settings)
 
 
 def test_production_rejects_guest_broker() -> None:
@@ -60,8 +65,22 @@ def test_production_rejects_guest_broker() -> None:
         Settings(
             environment="production",
             api_key_pepper=SecretStr("p" * 32),
+            api_keys=[SecretStr("prod-client-key")],
             database_url="postgresql+asyncpg://payments:prod-secret@db:5432/payments",
             rabbitmq_url="amqp://guest:guest@rabbit:5672/",
+            gateway_token=SecretStr("gateway-prod-token"),
+            _env_file=None,
+        )
+
+
+def test_production_rejects_the_local_api_key() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production",
+            api_key_pepper=SecretStr("p" * 32),
+            api_keys=[SecretStr("dev-api-key")],
+            database_url="postgresql+asyncpg://payments:prod-secret@db:5432/payments",
+            rabbitmq_url="amqp://payments:prod-secret@rabbit:5672/",
             gateway_token=SecretStr("gateway-prod-token"),
             _env_file=None,
         )
