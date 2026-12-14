@@ -11,6 +11,7 @@ _DEV_PEPPER = "dev-only-change-me"
 _DEV_API_KEY = "dev-api-key"
 _DEV_DB_PASSWORD_MARKER = ":payments@"
 _DEV_RABBIT_CREDENTIALS = "guest:guest@"
+_DEV_WEBHOOK_SECRET = "dev-webhook-secret"
 
 
 class Settings(BaseSettings):
@@ -56,6 +57,16 @@ class Settings(BaseSettings):
     gateway_base_url: str = "http://127.0.0.1:8090"
     gateway_token: SecretStr = SecretStr("")
     gateway_timeout_seconds: float = Field(default=10, gt=0, le=60)
+
+    webhook_batch_size: int = Field(default=50, ge=1, le=100)
+    webhook_lease_seconds: float = Field(default=30, gt=0, le=120)
+    webhook_poll_interval_seconds: float = Field(default=1, gt=0, le=60)
+    webhook_max_attempts: int = Field(default=3, ge=1, le=3)
+    webhook_backoff_base_seconds: float = Field(default=1, gt=0, le=60)
+    webhook_backoff_cap_seconds: float = Field(default=300, gt=0, le=3600)
+    webhook_connect_timeout_seconds: float = Field(default=3, gt=0, le=30)
+    webhook_read_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    webhook_signing_secret: SecretStr = SecretStr(_DEV_WEBHOOK_SECRET)
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -104,11 +115,22 @@ class Settings(BaseSettings):
             return parts
         return value
 
+    @field_validator("webhook_signing_secret")
+    @classmethod
+    def webhook_secret_is_present(cls, value: SecretStr) -> SecretStr:
+        if value.get_secret_value() == "":
+            raise ValueError("WEBHOOK_SIGNING_SECRET must not be empty")
+        return value
+
     @model_validator(mode="after")
     def backoff_cap_covers_the_base(self) -> "Settings":
         if self.outbox_backoff_cap_seconds < self.outbox_backoff_base_seconds:
             raise ValueError(
                 "OUTBOX_BACKOFF_CAP_SECONDS must be at least OUTBOX_BACKOFF_BASE_SECONDS"
+            )
+        if self.webhook_backoff_cap_seconds < self.webhook_backoff_base_seconds:
+            raise ValueError(
+                "WEBHOOK_BACKOFF_CAP_SECONDS must be at least WEBHOOK_BACKOFF_BASE_SECONDS"
             )
         return self
 
@@ -135,6 +157,12 @@ class Settings(BaseSettings):
         if not raw_keys or _DEV_API_KEY in raw_keys:
             raise ValueError(
                 "API_KEYS must list at least one non-default key when ENVIRONMENT=production"
+            )
+        webhook_secret = self.webhook_signing_secret.get_secret_value()
+        if webhook_secret == _DEV_WEBHOOK_SECRET or len(webhook_secret) < 32:
+            raise ValueError(
+                "WEBHOOK_SIGNING_SECRET must be a non-default value of at least 32 characters "
+                "when ENVIRONMENT=production"
             )
         return self
 

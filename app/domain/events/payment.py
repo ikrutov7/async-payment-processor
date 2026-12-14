@@ -7,6 +7,8 @@ from app.domain.enums.statuses import Currency
 from app.domain.validation import require_aware, require_money
 
 PAYMENT_PROCESSING_REQUESTED = "payment.processing_requested"
+PAYMENT_SUCCEEDED = "payment.succeeded"
+PAYMENT_FAILED = "payment.failed"
 WEBHOOK_DELIVERY_REQUESTED = "webhook.delivery_requested"
 
 

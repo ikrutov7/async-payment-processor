@@ -264,7 +264,8 @@ async def test_decline_is_a_terminal_failure_not_a_retry() -> None:
         event_id=uuid4(), payment_id=payment.id, event_type=EVENT_TYPE
     )
     assert result.status is PaymentStatus.FAILED
-    assert store.deliveries[0].payload["reason"] == "gateway declined the payment"
+    assert store.deliveries[0].payload["event_type"] == "payment.failed"
+    assert store.deliveries[0].payload["event_id"] == str(store.deliveries[0].event_id)
     assert len(store.events) == 1
 
 
@@ -470,11 +471,7 @@ async def test_missing_payment_from_the_service_is_payment_not_found() -> None:
 def test_fake_gateway_is_not_wired_into_the_consumer() -> None:
     processor = (ROOT / "app/infrastructure/messaging/rabbitmq/consumers/processor.py").read_text()
     fake = (ROOT / "app/infrastructure/payment_gateway/fake.py").read_text()
-    imported = [
-        line
-        for line in processor.splitlines()
-        if line.startswith(("import ", "from "))
-    ]
+    imported = [line for line in processor.splitlines() if line.startswith(("import ", "from "))]
     assert all("FakePaymentGateway" not in line for line in imported)
     assert "faststream" not in fake
     assert "PaymentConsumer" not in fake

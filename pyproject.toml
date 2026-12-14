@@ -33,6 +33,7 @@ payment-api = "app.main:main"
 payment-topology = "app.worker:main"
 payment-relay = "app.relay:main"
 payment-consumer = "app.consumer:main"
+payment-webhooks = "app.webhook_worker:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

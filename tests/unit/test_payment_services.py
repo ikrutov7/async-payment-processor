@@ -259,6 +259,9 @@ async def test_complete_writes_the_payment_and_the_delivery_in_one_commit() -> N
     assert len(memory.deliveries) == 1
     assert memory.deliveries[0].payment_id == payment.id
     assert memory.deliveries[0].payload["status"] == "succeeded"
+    assert memory.deliveries[0].payload["event_type"] == "payment.succeeded"
+    assert memory.deliveries[0].payload["event_id"] == str(memory.deliveries[0].event_id)
+    assert memory.deliveries[0].payload["processed_at"] == finished.processed_at.isoformat()
     assert [message.event_type for message in memory.outbox] == [
         PAYMENT_PROCESSING_REQUESTED,
         WEBHOOK_DELIVERY_REQUESTED,
@@ -286,7 +289,8 @@ async def test_fail_then_complete_keeps_the_terminal_status() -> None:
     payment = await created.execute(_command())
     failed = await fail.execute(payment.id, reason="insufficient funds")
     assert failed.status is PaymentStatus.FAILED
-    assert memory.deliveries[0].payload["reason"] == "insufficient funds"
+    assert memory.deliveries[0].payload["event_type"] == "payment.failed"
+    assert "reason" not in memory.deliveries[0].payload
     with pytest.raises(InvalidPaymentTransition):
         await complete.execute(payment.id)
     assert memory.payments[payment.id].status is PaymentStatus.FAILED
@@ -341,5 +345,6 @@ async def test_process_failure_records_the_gateway_reason() -> None:
     payment = await created.execute(_command())
     processed = await process.execute(payment.id)
     assert processed.status is PaymentStatus.FAILED
-    assert memory.deliveries[0].payload["reason"] == "do not honor"
+    assert memory.deliveries[0].payload["event_type"] == "payment.failed"
+    assert memory.deliveries[0].payload["event_id"] == str(memory.deliveries[0].event_id)
     assert gateway.charged_while_open is False

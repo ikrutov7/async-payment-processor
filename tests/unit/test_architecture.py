@@ -80,6 +80,7 @@ def test_api_process_does_not_import_the_broker() -> None:
         "app.worker",
         "app.relay",
         "app.consumer",
+        "app.webhook_worker",
     )
     assert _violations(modules, banned) == set()
 

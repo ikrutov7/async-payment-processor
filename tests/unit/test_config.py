@@ -12,6 +12,7 @@ def test_settings_repr_hides_secrets() -> None:
     assert "test-pepper" not in rendered
     assert "test-client-key" not in rendered
     assert "test-gateway-token" not in rendered
+    assert "dev-webhook-secret" not in rendered
     assert "environment" in rendered
 
 
@@ -52,6 +53,7 @@ def test_production_accepts_explicit_secrets() -> None:
         rabbitmq_url="amqp://payments:prod-secret@rabbit:5672/",
         gateway_base_url="https://gateway.internal",
         gateway_token=SecretStr("gateway-prod-token"),
+        webhook_signing_secret=SecretStr("w" * 32),
         _env_file=None,
     )
     assert settings.environment == "production"
@@ -69,6 +71,20 @@ def test_production_rejects_guest_broker() -> None:
             database_url="postgresql+asyncpg://payments:prod-secret@db:5432/payments",
             rabbitmq_url="amqp://guest:guest@rabbit:5672/",
             gateway_token=SecretStr("gateway-prod-token"),
+            _env_file=None,
+        )
+
+
+def test_production_rejects_the_local_webhook_secret() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production",
+            api_key_pepper=SecretStr("p" * 32),
+            api_keys=[SecretStr("prod-client-key")],
+            database_url="postgresql+asyncpg://payments:prod-secret@db:5432/payments",
+            rabbitmq_url="amqp://payments:prod-secret@rabbit:5672/",
+            gateway_token=SecretStr("gateway-prod-token"),
+            webhook_signing_secret=SecretStr("dev-webhook-secret"),
             _env_file=None,
         )
 

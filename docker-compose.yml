@@ -102,5 +102,18 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  webhooks:
+    build: .
+    command: ["python", "-m", "app.webhook_worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   postgres_data:
