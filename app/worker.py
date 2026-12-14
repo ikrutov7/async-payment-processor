@@ -1,7 +1,6 @@
 """Declare the RabbitMQ topology and exit.
 
-The payment processor is not connected yet, so this process does not consume.
-Consuming starts when a ``PaymentCreatedHandler`` is passed to ``run_worker``.
+This process does not consume. The consumer runs as ``python -m app.consumer``.
 The API process does not import this module.
 """
 

@@ -8,9 +8,11 @@ from app.domain.exceptions.payment import (
     PaymentNotFound,
     WebhookUrlMissing,
 )
+from app.domain.exceptions.processed_event import DuplicateProcessedEvent
 
 __all__ = [
     "DomainError",
+    "DuplicateProcessedEvent",
     "GatewayUnavailable",
     "IdempotencyConflict",
     "InvalidPaymentTransition",

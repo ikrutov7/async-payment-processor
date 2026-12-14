@@ -4,6 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.infrastructure.database.repositories.outbox import SqlAlchemyOutboxRepository
 from app.infrastructure.database.repositories.payments import SqlAlchemyPaymentRepository
+from app.infrastructure.database.repositories.processed_events import (
+    SqlAlchemyProcessedEventRepository,
+)
 from app.infrastructure.database.repositories.webhook_deliveries import (
     SqlAlchemyWebhookDeliveryRepository,
 )
@@ -22,6 +25,7 @@ class SqlAlchemyUnitOfWork:
         self.payments: SqlAlchemyPaymentRepository | None = None
         self.outbox: SqlAlchemyOutboxRepository | None = None
         self.webhook_deliveries: SqlAlchemyWebhookDeliveryRepository | None = None
+        self.processed_events: SqlAlchemyProcessedEventRepository | None = None
 
     @property
     def session(self) -> AsyncSession:
@@ -34,6 +38,7 @@ class SqlAlchemyUnitOfWork:
         self.payments = SqlAlchemyPaymentRepository(self._session)
         self.outbox = SqlAlchemyOutboxRepository(self._session)
         self.webhook_deliveries = SqlAlchemyWebhookDeliveryRepository(self._session)
+        self.processed_events = SqlAlchemyProcessedEventRepository(self._session)
         return self
 
     async def __aexit__(
@@ -47,6 +52,7 @@ class SqlAlchemyUnitOfWork:
         self.payments = None
         self.outbox = None
         self.webhook_deliveries = None
+        self.processed_events = None
         if session is None:
             return
         try:

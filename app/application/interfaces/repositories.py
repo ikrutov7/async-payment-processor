@@ -4,6 +4,7 @@ from uuid import UUID
 
 from app.domain.entities.outbox import OutboxMessage
 from app.domain.entities.payment import Payment
+from app.domain.entities.processed_event import ProcessedEvent
 from app.domain.entities.webhook_delivery import WebhookDelivery
 from app.domain.enums.statuses import PaymentStatus
 
@@ -14,6 +15,9 @@ class PaymentRepository(Protocol):
 
     async def get(self, payment_id: UUID) -> Payment | None:
         """Return the payment or ``None``."""
+
+    async def get_for_update(self, payment_id: UUID) -> Payment | None:
+        """Lock the payment row until the caller commits or rolls back."""
 
     async def find_by_idempotency(
         self, *, api_key_hash: str, idempotency_key: str
@@ -114,3 +118,11 @@ class WebhookDeliveryRepository(Protocol):
         last_error: str,
     ) -> bool:
         """Record a terminal delivery failure for the current lease."""
+
+
+class ProcessedEventRepository(Protocol):
+    async def get(self, event_id: UUID) -> ProcessedEvent | None:
+        """Return the inbox row or ``None``."""
+
+    async def add(self, event: ProcessedEvent) -> None:
+        """Insert an inbox row. A duplicate ``event_id`` raises."""

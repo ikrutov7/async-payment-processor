@@ -6,6 +6,10 @@ A retry publishes a new message and only then acknowledges the original.
 Requeue is not used. If the retry or DLQ publish is not confirmed, the
 original is rejected without requeue and the main queue's dead-letter
 exchange stores it once.
+
+A redelivered message is handled again. The handler records ``event_id`` in
+the same transaction as the payment update, so a crash after commit and
+before this acknowledgement does not apply the payment a second time.
 """
 
 from collections.abc import Mapping
@@ -80,10 +84,6 @@ class PaymentConsumer:
             event = _parse(body)
         except PoisonMessage as exc:
             await self._dead(delivery, body, attempt, exc, event=None)
-            return
-
-        if delivery.redelivered:
-            await self._settle_failure(delivery, event, attempt, exc=_REDELIVERED)
             return
 
         try:
@@ -189,9 +189,6 @@ class PaymentConsumer:
             payment_id=None if payment_id is None else str(payment_id),
             attempt=attempt,
         )
-
-
-_REDELIVERED = PoisonMessage("redelivered")
 
 
 def _parse(body: object) -> PaymentCreatedEnvelope:

@@ -4,6 +4,7 @@ from typing import Protocol, Self
 from app.application.interfaces.repositories import (
     OutboxRepository,
     PaymentRepository,
+    ProcessedEventRepository,
     WebhookDeliveryRepository,
 )
 
@@ -19,6 +20,7 @@ class PaymentWork(Protocol):
     payments: PaymentRepository
     outbox: OutboxRepository
     webhook_deliveries: WebhookDeliveryRepository
+    processed_events: ProcessedEventRepository
 
     async def __aenter__(self) -> Self:
         """Open the transaction."""

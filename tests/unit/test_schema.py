@@ -11,8 +11,10 @@ from app.domain.entities.payment import Payment
 from app.domain.enums.statuses import Currency, OutboxStatus, PaymentStatus, WebhookDeliveryStatus
 from app.infrastructure.database.models.outbox import OutboxModel
 from app.infrastructure.database.models.payment import PaymentModel
+from app.infrastructure.database.models.processed_event import ProcessedEventModel
 from app.infrastructure.database.models.webhook_delivery import WebhookDeliveryModel
 from app.infrastructure.database.repositories.outbox import outbox_claim_statement
+from app.infrastructure.database.repositories.payments import payment_for_update_statement
 from app.infrastructure.database.repositories.webhook_deliveries import webhook_claim_statement
 
 
@@ -49,6 +51,20 @@ def test_status_checks_list_every_enum_value() -> None:
         assert f"'{value.value}'" in outbox
     for value in WebhookDeliveryStatus:
         assert f"'{value.value}'" in deliveries
+
+
+def test_processed_event_id_is_the_primary_key() -> None:
+    primary = ProcessedEventModel.__table__.primary_key
+    assert tuple(column.name for column in primary.columns) == ("event_id",)
+    assert "ix_processed_events_payment_id" in {
+        index.name for index in ProcessedEventModel.__table__.indexes
+    }
+
+
+def test_payment_lock_waits_instead_of_skipping() -> None:
+    compiled = str(payment_for_update_statement(uuid4()).compile(dialect=postgresql.dialect()))
+    assert "FOR UPDATE" in compiled
+    assert "SKIP LOCKED" not in compiled
 
 
 def test_claim_statements_skip_locked_rows() -> None:

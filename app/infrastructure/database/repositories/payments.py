@@ -32,6 +32,14 @@ class SqlAlchemyPaymentRepository(SqlAlchemyRepository):
             return None
         return _to_entity(model)
 
+    async def get_for_update(self, payment_id: UUID) -> Payment | None:
+        """Lock the row. A second transaction waits; it does not skip the row."""
+        stmt = payment_for_update_statement(payment_id)
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            return None
+        return _to_entity(model)
+
     async def find_by_idempotency(
         self, *, api_key_hash: str, idempotency_key: str
     ) -> Payment | None:
@@ -64,6 +72,11 @@ class SqlAlchemyPaymentRepository(SqlAlchemyRepository):
             .values(status=status, processed_at=processed_at)
         )
         return result.rowcount == 1
+
+
+def payment_for_update_statement(payment_id: UUID):
+    """``SELECT … FOR UPDATE`` so two consumers cannot both commit one payment."""
+    return select(PaymentModel).where(PaymentModel.id == payment_id).with_for_update()
 
 
 def _idempotency_conflict(exc: IntegrityError) -> bool:

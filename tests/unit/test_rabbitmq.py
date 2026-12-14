@@ -323,7 +323,7 @@ async def test_consumer_dead_letters_the_last_attempt_and_poison() -> None:
     assert poison_delivery.acks == 1
 
 
-async def test_redelivery_does_not_call_the_handler_or_requeue() -> None:
+async def test_redelivery_runs_the_handler_and_acks_when_it_succeeds() -> None:
     broker = RecordingBroker()
     handler = RecordingHandler()
     consumer = PaymentConsumer(
@@ -333,7 +333,21 @@ async def test_redelivery_does_not_call_the_handler_or_requeue() -> None:
     )
     delivery = FakeDelivery(redelivered=True)
     await consumer.handle(_envelope().body(), delivery)
-    assert handler.events == []
+    assert len(handler.events) == 1
+    assert delivery.nacks == []
+    assert delivery.acks == 1
+    assert broker.calls == []
+
+
+async def test_redelivery_that_fails_is_retried_without_requeue() -> None:
+    broker = RecordingBroker()
+    consumer = PaymentConsumer(
+        RabbitPaymentPublisher(broker, timeout_seconds=5),
+        RecordingHandler(error=RuntimeError("gateway down")),
+        max_attempts=5,
+    )
+    delivery = FakeDelivery(redelivered=True)
+    await consumer.handle(_envelope().body(), delivery)
     assert delivery.nacks == []
     assert delivery.acks == 1
     assert broker.calls[0]["kwargs"]["routing_key"] == PAYMENT_RETRY

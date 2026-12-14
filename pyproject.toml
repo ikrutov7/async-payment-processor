@@ -32,12 +32,14 @@ dev = [
 payment-api = "app.main:main"
 payment-topology = "app.worker:main"
 payment-relay = "app.relay:main"
+payment-consumer = "app.consumer:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
 
 [tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 asyncio_default_test_loop_scope = "function"
