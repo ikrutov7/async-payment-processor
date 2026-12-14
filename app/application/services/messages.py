@@ -12,7 +12,11 @@ from app.domain.events.payment import (
 
 
 def processing_requested(payment: Payment, event: PaymentCreated) -> OutboxMessage:
-    """Outbox row that asks the relay to publish ``payment.processing_requested``."""
+    """Outbox row that asks the relay to publish the payment.
+
+    The stored type stays ``payment.processing_requested``. The broker publisher
+    maps that row to the ``payment.created`` envelope.
+    """
     return OutboxMessage(
         id=uuid4(),
         aggregate_id=payment.id,

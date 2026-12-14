@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     db_connect_timeout_seconds: float = Field(default=5, gt=0, le=30)
 
     rabbitmq_url: str = "amqp://payments:payments@127.0.0.1:5672/"
+    rabbitmq_prefetch_count: int = Field(default=16, ge=1, le=1000)
+    rabbitmq_max_attempts: int = Field(default=5, ge=1, le=20)
+    rabbitmq_reconnect_interval_seconds: float = Field(default=5.0, gt=0, le=60)
+    rabbitmq_publish_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
 
     api_key_pepper: SecretStr = SecretStr(_DEV_PEPPER)
     api_keys: list[SecretStr] = Field(default_factory=list)

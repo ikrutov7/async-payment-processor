@@ -71,6 +71,12 @@ def test_application_has_no_framework_or_adapter_imports() -> None:
     assert violations == {}
 
 
+def test_api_process_does_not_import_the_broker() -> None:
+    modules = _imports(ROOT / "app" / "main.py")
+    banned = ("faststream", "aio_pika", "app.infrastructure.messaging", "app.worker")
+    assert _violations(modules, banned) == set()
+
+
 def test_routers_do_not_import_infrastructure() -> None:
     violations: dict[str, set[str]] = {}
     for path in _python_files(ROUTERS):
